@@ -1,4 +1,4 @@
-use crate::{cypher, misc, pref::{WANTED_EVENT_HEADER_INFO, WANTED_PROPS}};
+use crate::{DEBUG, cypher, misc, pref::{WANTED_EVENT_HEADER_INFO, WANTED_PROPS}, debug};
 
 use windows::Win32::System::Diagnostics::Etw::*;
 use std::{mem::size_of_val};
@@ -229,9 +229,7 @@ pub struct EventPropertyFinal{
     pub type_index: u8,
     pub value: Vec<u8>
 }
-#[derive(Debug)]
-#[derive(Default)]
-#[derive(Clone)]
+#[derive(Debug, Default, Clone)]
 pub struct EventFinal{
     pub other_header_values: Option<Vec<EventHeaderValueFinal>>,
     pub timestamp: Option<u64>,
@@ -322,6 +320,10 @@ if WANTED_EVENT_HEADER_INFO[5] {
     bin_vec.push(5u8);
     bin_vec.extend_from_slice(&data_size_b);
     bin_vec.extend_from_slice(&data_b);
+
+    if DEBUG{
+        debug::update_pre(&Some(event_header.ProcessId));
+    }
 }
 
 if WANTED_EVENT_HEADER_INFO[6] {

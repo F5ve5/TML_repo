@@ -193,3 +193,11 @@ two.
 Having an issue where the channel between the ui and the backend aren't working which they did before, I have tweaked it recently
 
 Bruh I had put the "waiting for green flag logic" inside of the "if green flag"
+
+------
+
+A small step into the future and I am feeling even more sick about the incomplete version of the project that I am submitting to terra hackclub
+
+Hopefully they will be generous enough to give me a reship opportunity pretty quickly
+
+Either way I'll probably start trying to fix up something presentable by tomorrow
