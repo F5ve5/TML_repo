@@ -98,11 +98,10 @@ The ETW session is ran on its' own dedicated background thread while the consume
 
 ### Current Progress
 
-TML is at the moment ultimately rendered far from complete, it does not yet to what it sets out to and it is frankly unstable right now. It is
-however supposed to offer some minimal proof of concept by displaying a barchart in a window and allowing you to click anywhere in that window to list the
-PID of every process active at that point:
+TML is at the moment ultimately rendered far from complete, it does not yet to what it sets out to and it is frankly relatively unstable right now. It is
+however supposed to offer some proof of concept by show a graph that that changes according to the amount of processes currently running on your pc.
 
-<img width="2402" height="749" alt="Screenshot 2026-11-14 004027" src="https://github.com/user-attachments/assets/5ff55573-7214-41e1-a6c0-6e0668061649" />
+<img width="794" height="596" alt="Screenshot 2026-12-07 015720" src="https://github.com/user-attachments/assets/fe4ca396-db93-4582-ae1f-bed95ba07166" />
 
 ## How To Run It
 
@@ -119,6 +118,8 @@ If it still doesn't work then try entering
 **logman stop "NT Kernel Logger" -ets**
 
 in an admin terminal and then running the TML .exe as admin again
+
+Upon starting, it usually takes a few seconds for the blue bars to pop up in the furthest down outlined rectangle
 
 
 
