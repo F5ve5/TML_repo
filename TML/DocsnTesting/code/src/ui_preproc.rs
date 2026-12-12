@@ -24,7 +24,7 @@ pub struct UiLoad {
     pub snapshot_time: u64,
     pub initial_event_amount: i32,
 
-    pub pid_to_uid: BTreeMap<u32, Vec<u32>>,
+    pub pid_to_uid: HashMap<u32, Vec<u32>>,
     pub timestamp_to_uid: BTreeMap<u64, Vec<u32>>,
     pub events_by_uid: Vec<EventFinal>,
 
@@ -77,10 +77,12 @@ pub fn process_snapshot(snapshot: (Vec<EventFinal>, u64)) {
             update_lup(lup, e, true);
         }
 
-        let lup = lup.ui_tx.as_ref().unwrap();
+        let lup_tx = lup.ui_tx.as_ref().unwrap();
 
-        lup.send(UiPayload::iea(iea)).expect("TX30 failed");
-        lup.send(UiPayload::sst(snapshot.1)).expect("TX30 failed");
+        lup_tx.send(UiPayload::iea(iea)).expect("TX30 failed");
+        lup_tx
+            .send(UiPayload::sst(snapshot.1))
+            .expect("TX30 failed");
     });
 }
 #[inline]
@@ -112,15 +114,13 @@ fn update_lup(lup0: &mut UiLoad, new_event: EventFinal, snapshot: bool) {
     }
 
     let mut current_entry = round_filetime_to_nearest_second(&new_event.timestamp.unwrap());
-
-    let mut current_entry = round_filetime_to_nearest_second(&new_event.timestamp.unwrap());
     *lup0.delta_map.entry(current_entry).or_default() += delta;
     *lup0.delta_map_c.entry(current_entry).or_default() += delta;
 
     //Update the length map as far in time as the delta map has progressed
     if let Some(last_event) = lup0.delta_map.last_key_value() {
         //Continue length map progression depending on behind value
-        //There is always the default (iea) at the absolute beginning of the length map which is removed before merging to ui
+        //There is always the default (0) at the absolute beginning of the length map which is removed before merging to ui
         let x = lup0.length_map.range(..=current_entry).next_back();
         let mut prev_lm_v = x.unwrap().1.clone();
 
@@ -135,26 +135,16 @@ fn update_lup(lup0: &mut UiLoad, new_event: EventFinal, snapshot: bool) {
         }
     }
 
-    //See if the pid has already been registered in the pid to uid map
-    if let Some(pid) = lup0
-        .pid_to_uid
-        .get_mut(&new_event.process_id.unwrap_or(u32::MAX))
-    {
-        //If yes, push a new uid into the vector paired with the pid
-        pid.push(lup0.new_uid);
-    } else {
-        //If no, insert the new pid and the new uid along with it
-        lup0.pid_to_uid
-            .insert(new_event.process_id.unwrap_or(u32::MAX), vec![lup0.new_uid]);
-    }
+    lup0.pid_to_uid
+        .entry(new_event.process_id.unwrap_or(u32::MAX))
+        .or_default()
+        .push(lup0.new_uid);
 
-    //Also register it in the timestamp to uid map
     lup0.timestamp_to_uid
         .entry(current_entry)
         .or_default()
         .push(lup0.new_uid);
 
-    //Lastly, push the new event into its'slot and prepare the next uid
     lup0.events_by_uid.push(new_event);
     lup0.new_uid += 1;
 }
@@ -194,7 +184,6 @@ pub fn mini_merge() {
                     lup.length_map_c.clone(),
                 ))
                 .expect("Preprocessing TX failed");
-
             lup.length_map_c.clear();
             lup.lime_flagged = true;
         }
@@ -202,20 +191,21 @@ pub fn mini_merge() {
 
     //The actual mini-merge logic
     let lup_mini_clone = with_lup(|lup| UiLoad {
-        delta_map_c: lup.delta_map_c.clone(),
-        length_map_c: lup.length_map_c.clone(),
-        events_by_uid: lup.events_by_uid.clone(),
+        delta_map_c: std::mem::take(&mut lup.delta_map_c),
+        length_map_c: std::mem::take(&mut lup.length_map_c),
+        events_by_uid: std::mem::take(&mut lup.events_by_uid),
+        timestamp_to_uid: std::mem::take(&mut lup.timestamp_to_uid),
+        pid_to_uid: std::mem::take(&mut lup.pid_to_uid),
         ..Default::default()
-    });
-    with_lup(|lup| {
-        lup.delta_map_c.clear();
-        lup.length_map_c.clear();
-        lup.events_by_uid.clear();
     });
 
     with_rup(|rup| {
-        rup.delta_map_c.extend(lup_mini_clone.delta_map_c);
         rup.length_map_c.extend(lup_mini_clone.length_map_c);
+
         rup.events_by_uid.extend(lup_mini_clone.events_by_uid);
+
+        for (t, u) in lup_mini_clone.timestamp_to_uid {
+            rup.timestamp_to_uid.entry(t).or_default().extend(u);
+        }
     });
 }

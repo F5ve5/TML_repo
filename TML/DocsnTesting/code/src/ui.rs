@@ -1,5 +1,5 @@
 use crate::{
-    misc,
+    biner, misc,
     ui_postproc::{self, UPOpcode, UiPayload},
 };
 
@@ -12,6 +12,8 @@ use std::ops::RangeInclusive;
 
 use eframe::egui::{Color32, Pos2, Response, Shape, Ui};
 
+use biner::EventFinal;
+
 #[derive(Default)]
 struct bw_status {
     x_offset: f32,
@@ -23,6 +25,11 @@ struct bw_status {
     ba_display_reserve: Vec<i32>,
     xo_d: f32,
     yo_d: f32,
+}
+
+struct dw_status {
+    currently_displaying: Vec<EventFinal>,
+    scroll_delta: f32,
 }
 
 struct ui_preset {
@@ -38,6 +45,7 @@ struct AppState {
     payload_rx: mpsc::Receiver<UiPayload>,
     current_requests: Vec<UPOpcode>,
     current_payloads: Vec<Option<UiPayload>>,
+    optional_payload_buffer: Vec<Option<UiPayload>>,
 
     snapshot_time: u64,
     initial_event_amount: i32,
@@ -52,6 +60,8 @@ struct AppState {
     biggest_bar: i32,
     bars: Vec<i32>,
     bw_status: bw_status,
+
+    dw_status: dw_status,
 
     ui_preset: ui_preset,
 }
@@ -72,6 +82,7 @@ impl AppState {
             payload_rx: payload_rx,
             current_requests: Vec::new(),
             current_payloads: vec![None; 255],
+            optional_payload_buffer: vec![None; 255],
 
             snapshot_time: 0,
             initial_event_amount: 0,
@@ -86,6 +97,11 @@ impl AppState {
             biggest_bar: i32::MAX,
             bars: zeroed_vec,
             bw_status: bw_status::default(),
+
+            dw_status: dw_status {
+                currently_displaying: Vec::new(),
+                scroll_delta: 0f32,
+            },
 
             ui_preset: ui_preset {
                 window_outline_size: 2.0,
@@ -129,12 +145,22 @@ impl AppState {
         if let Some(UiPayload::iea(iea)) = self.current_payloads[1].take() {
             self.initial_event_amount = iea;
         }
+
         if let Some(UiPayload::sst(sst)) = self.current_payloads[7].take() {
+            println!("snapshot time received!");
             self.snapshot_time = misc::round_filetime_to_nearest_second(&sst);
             self.green_flag = true;
         }
 
-        if let Some(UiPayload::length_map(mut lm)) = self.current_payloads[4].take() {}
+        if let (Some(UiPayload::events_at_time(uat)), Some(UiPayload::events_at_time(needs))) = (
+            self.current_payloads[8].take(),
+            self.optional_payload_buffer[8].as_ref(),
+        ) {
+            if uat.0 == needs.0 {
+                println!("yabadooble len: {}", uat.1.len());
+                self.optional_payload_buffer[8] = Some(UiPayload::events_at_time(uat));
+            }
+        }
 
         if let Some(UiPayload::length_map_c(lmc)) = self.current_payloads[6].take() {
             for (time, delta) in lmc {
@@ -250,12 +276,23 @@ impl eframe::App for AppState {
                 ctx.painter().rect_filled(bar_rect, 0, egui::Color32::WHITE);
             }
 
-            if bar_res.clicked() {}
+            if bar_res.clicked() {
+                let spot_filetime = ((i * 10_000_000) as u64 + self.snapshot_time);
+
+                self.current_requests.push(UPOpcode {
+                    xI: 8,
+                    xII: spot_filetime,
+                    xIII: 0,
+                });
+
+                self.optional_payload_buffer[8] =
+                    Some(UiPayload::events_at_time((spot_filetime, Vec::new())));
+            }
         }
 
         //
 
-        let ts_rect = egui::Rect::from_min_max(
+        let display_rect = egui::Rect::from_min_max(
             pos2(
                 self.ui_preset.window_offset_size,
                 self.ui_preset.window_offset_size,
@@ -265,8 +302,18 @@ impl eframe::App for AppState {
                 c_y / 2f32 - self.ui_preset.window_offset_size,
             ),
         );
+        let display_res = ctx.allocate_rect(display_rect, egui::Sense::hover());
+
+        if display_res.hovered() {
+            let sd = ctx.input(|i| i.smooth_scroll_delta.y);
+            if sd != 0f32 {
+                self.dw_status.scroll_delta += sd * 0.001;
+                self.dw_status.scroll_delta = self.dw_status.scroll_delta.max(0f32);
+            }
+        }
+
         ctx.painter().rect_stroke(
-            ts_rect,
+            display_rect,
             0.0,
             egui::Stroke::new(
                 self.ui_preset.window_outline_size,
@@ -274,6 +321,50 @@ impl eframe::App for AppState {
             ),
             StrokeKind::Outside,
         );
+
+        if let Some(UiPayload::events_at_time(eat)) = self.optional_payload_buffer[8].as_ref() {
+            if !eat.1.is_empty() {
+                if let UiPayload::events_at_time(eat0) =
+                    self.optional_payload_buffer[8].take().unwrap()
+                {
+                    self.dw_status.currently_displaying = eat0.1;
+                }
+            }
+        }
+        let sd = self.dw_status.scroll_delta;
+
+        let sd_u = sd as usize;
+        let entry_height: f32 = display_rect.height() / 10f32;
+        let clip_painter = ctx.painter().with_clip_rect(display_rect);
+
+        let dr_l = display_rect.left();
+        let dr_r = display_rect.right();
+        let dr_b = display_rect.bottom();
+        let dr_t = display_rect.top();
+
+        for e in self.dw_status.currently_displaying
+            [sd_u..(sd_u + 11).min(self.dw_status.currently_displaying.len())]
+            .iter()
+            .enumerate()
+        {
+            let x0 = display_rect.left();
+
+            let x1 = display_rect.right();
+
+            let y0 = display_rect.top() - sd.fract() + entry_height * e.0 as f32;
+
+            let y1 = y0 + entry_height;
+
+            let info_rect = egui::Rect::from_min_max(egui::pos2(x0, y0), egui::pos2(x1, y1));
+
+            clip_painter.text(
+                info_rect.left_top(),
+                egui::Align2::LEFT_TOP,
+                "chrome.exe",
+                egui::FontId::proportional(12.0),
+                egui::Color32::WHITE,
+            );
+        }
 
         //////
         let end_elapsed = start_instant.elapsed();

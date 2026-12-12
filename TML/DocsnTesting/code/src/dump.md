@@ -120,3 +120,14 @@
     //Lastly, push the new event into its'slot and prepare the next uid
     lup0.events_by_uid.push(new_event);
     lup0.new_uid += 1;
+
+
+    
+                println!(
+                    "yabadas: {}",
+                    if events_at_time.len() >= 1 {
+                        events_at_time[0].process_id.unwrap_or(69)
+                    } else {
+                        420
+                    }
+                );

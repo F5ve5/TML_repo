@@ -44,6 +44,29 @@ pub fn handle_payload(opcode: UPOpcode, preproc_tx: &std::sync::mpsc::Sender<UPO
                 rup.length_map_c.clear();
                 UiPayload::length_map_c(lmc)
             }
+            8 => {
+                let uids_at_time: Vec<u32> = rup
+                    .timestamp_to_uid
+                    .range(opcode.xII - 1..=opcode.xII + 1)
+                    .flat_map(|(_, v)| v.iter().copied())
+                    .collect();
+
+                let mut events_at_time: Vec<EventFinal> = Vec::new();
+
+                for uid in uids_at_time {
+                    events_at_time.push(rup.events_by_uid[uid as usize].clone());
+                }
+
+                println!("{}", rup.events_by_uid.len());
+                let mut count = 0;
+                for kv in rup.timestamp_to_uid.iter() {
+                    count += kv.1.len();
+                }
+                println!("{}", count);
+                println!();
+
+                UiPayload::events_at_time((opcode.xII, events_at_time))
+            }
             _ => UiPayload::null(()),
         };
         rup.ui_tx
@@ -71,9 +94,11 @@ pub enum UiPayload {
     delta_map_c(BTreeMap<u64, i32>) = 5,
     length_map_c(BTreeMap<u64, i32>) = 6,
     sst(u64) = 7,
+    events_at_time((u64, Vec<EventFinal>)) = 8,
+    events_at_pid((u32, Vec<EventFinal>)) = 9,
     null(()) = 255,
 }
-//As you can't actually cast the enum variant as u8 which makes the whole #[repr(u8)] completely useless here(?)
+//As you can't actually cast the enum variant as u8 which makes the whole #[repr(u8)] completely useless(?)
 impl UiPayload {
     pub fn tag(&self) -> u8 {
         match self {
@@ -85,6 +110,8 @@ impl UiPayload {
             Self::delta_map_c(_) => 5,
             Self::length_map_c(_) => 6,
             Self::sst(_) => 7,
+            Self::events_at_time(_) => 8,
+            Self::events_at_pid(_) => 9,
             Self::null(_) => 255,
         }
     }
