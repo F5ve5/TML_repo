@@ -40,8 +40,7 @@ pub fn handle_payload(opcode: UPOpcode, preproc_tx: &std::sync::mpsc::Sender<UPO
                 UiPayload::delta_map_c(dmc)
             }
             6 => {
-                let lmc = rup.length_map_c.clone();
-                rup.length_map_c.clear();
+                let lmc = std::mem::take(&mut rup.length_map_c);
                 UiPayload::length_map_c(lmc)
             }
             8 => {
@@ -91,8 +90,8 @@ pub enum UiPayload {
     events(Vec<EventFinal>) = 2,
     delta_map(BTreeMap<u64, i32>) = 3,
     length_map(BTreeMap<u64, i32>) = 4,
-    delta_map_c(BTreeMap<u64, i32>) = 5,
-    length_map_c(BTreeMap<u64, i32>) = 6,
+    delta_map_c((u64, Vec<i32>)) = 5,
+    length_map_c(Vec<i32>) = 6,
     sst(u64) = 7,
     events_at_time((u64, Vec<EventFinal>)) = 8,
     events_at_pid((u32, Vec<EventFinal>)) = 9,
